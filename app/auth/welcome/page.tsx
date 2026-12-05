@@ -41,6 +41,12 @@ export default function Welcome() {
     }
   };
 
+  // The captcha token is single-use: get a fresh one after any failure
+  const resetCaptcha = () => {
+    turnstileRef.current?.reset();
+    setCaptchaToken(null);
+  };
+
   // Guest login function
   const handleGuestLogin = async () => {
     if (!captchaToken) {
@@ -58,10 +64,7 @@ export default function Welcome() {
       if (error) {
         showToast("فشل الدخول كضيف!", "error");
         console.error("Guest Auth Error:", error.message);
-
-        // The token is single-use: get a fresh one
-        turnstileRef.current?.reset();
-        setCaptchaToken(null);
+        resetCaptcha();
       } else {
         // Log the guest visit
         await logGuestVisit(data.user?.id);
@@ -73,8 +76,7 @@ export default function Welcome() {
     } catch (err) {
       console.error("Unexpected Error:", err);
       showToast("حدث خطأ غير متوقع", "error");
-      turnstileRef.current?.reset();
-      setCaptchaToken(null);
+      resetCaptcha();
     } finally {
       setGuestLoading(false);
     }

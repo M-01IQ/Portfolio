@@ -1,11 +1,12 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { createClient } from '@/config/createClient';
 import { useToast } from '@/components/ui/PopUp/ToastContext';
 import { Eye, EyeOff } from 'lucide-react';
+import { Turnstile, type TurnstileInstance } from '@marsidev/react-turnstile';
 
 export default function Register() {
   const { showToast } = useToast();
@@ -15,6 +16,9 @@ export default function Register() {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState<boolean>(false);
   const [loading, setLoading] = useState(false);
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+
+  const turnstileRef = useRef<TurnstileInstance>(null);
 
   const router = useRouter();
   const supabase = createClient();
@@ -42,8 +46,20 @@ export default function Register() {
     }
   };
 
+  // The captcha token is single-use: get a fresh one after any failure
+  const resetCaptcha = () => {
+    turnstileRef.current?.reset();
+    setCaptchaToken(null);
+  };
+
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
+
+    if (!captchaToken) {
+      showToast('أكمل التحقق أولاً', 'error');
+      return;
+    }
+
     setLoading(true);
 
     if (!userName.trim()) {
@@ -69,6 +85,7 @@ export default function Register() {
         email: email.trim(),
         password,
         options: {
+          captchaToken,
           data: {
             user_name: userName.trim(),
           },
@@ -78,6 +95,7 @@ export default function Register() {
       if (error) {
         showToast(error.message || 'فشل في إنشاء الحساب', 'error');
         console.error('Supabase Register Error:', error);
+        resetCaptcha();
         return;
       }
 
@@ -86,6 +104,7 @@ export default function Register() {
           'تم إنشاء الحساب بنجاح! يرجى مراجعة بريدك الإلكتروني لتأكيد الحساب.',
           'success'
         );
+        resetCaptcha();
       } else {
         if (data.user) {
           await logVisit(data.user.id);
@@ -101,6 +120,7 @@ export default function Register() {
     } catch (err) {
       showToast('حدث خطأ ما يرجى المحاولة لاحقاً', 'error');
       console.error('Database Register Error:', err);
+      resetCaptcha();
     } finally {
       setLoading(false);
     }
@@ -164,6 +184,7 @@ export default function Register() {
             className="w-full p-2 text-gray-800 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 text-left"
             dir="ltr"
             placeholder="example@mail.com"
+            suppressHydrationWarning
           />
         </div>
 
@@ -203,9 +224,20 @@ export default function Register() {
           </div>
         </div>
 
+        {/* Captcha widget */}
+        <div className="flex justify-center">
+          <Turnstile
+            ref={turnstileRef}
+            siteKey={process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY!}
+            onSuccess={(token) => setCaptchaToken(token)}
+            onExpire={() => setCaptchaToken(null)}
+            onError={() => setCaptchaToken(null)}
+          />
+        </div>
+
         <button
           type="submit"
-          disabled={loading}
+          disabled={loading || !captchaToken}
           className="w-full py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50 font-medium transition-colors cursor-pointer"
         >
           {loading ? 'جاري إنشاء الحساب...' : 'تسجيل حساب جديد'}
