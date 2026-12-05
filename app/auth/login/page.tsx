@@ -1,18 +1,23 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/config/createClient';
 import { useToast } from "@/components/ui/PopUp/ToastContext";
 import { Eye, EyeOff } from "lucide-react"
+import { Turnstile, type TurnstileInstance } from "@marsidev/react-turnstile";
+
 export default function Login() {
   const { showToast } = useToast();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState<boolean>(false);
   const [loading, setLoading] = useState(false);
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  const turnstileRef = useRef<TurnstileInstance>(null);
 
   const router = useRouter();
   const supabase = createClient();
@@ -46,24 +51,37 @@ export default function Login() {
       console.error('Failed to log visit:', err);
     }
   };
+
   // Login handler
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
+
+    // Check the captcha first, before doing anything else
+    if (!captchaToken) {
+      setError('أكمل التحقق أولاً');
+      return;
+    }
+
     setLoading(true);
     setError(null);
-
+    console.log('SITE KEY:', process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY);
     // Clean up old sessions to prevent the refresh_token_not_found error
     await supabase.auth.signOut();
 
     const { data, error } = await supabase.auth.signInWithPassword({
       email,
       password,
+      options: { captchaToken },
     });
 
     if (error) {
       showToast("فشل تسجيل الدخول!", "error");
       setError(error.message);
       setLoading(false);
+
+      // The token is single-use: reset the widget to get a fresh one
+      turnstileRef.current?.reset();
+      setCaptchaToken(null);
     } else {
       // Log the visit and wait for it to finish before navigating,
       // otherwise the request may be cancelled by the redirect
@@ -129,32 +147,43 @@ export default function Login() {
         </div>
 
         {/* Password field */}
-<div>
-  <label className="block text-sm text-gray-600 mb-1">كلمة المرور</label>
-  <div className="relative">
-    <input
-      type={showPassword ? "text" : "password"}
-      required
-      value={password}
-      onChange={(e) => setPassword(e.target.value)}
-      className="block w-full p-2 pr-10 text-gray-600 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 text-left"
-      dir="ltr"
-    />
-    <button
-      type="button"
-      onClick={() => setShowPassword((prev) => !prev)}
-      aria-label={showPassword ? "إخفاء كلمة المرور" : "إظهار كلمة المرور"}
-      className="absolute inset-y-0 right-2 flex items-center p-1 text-gray-500 hover:text-gray-800 cursor-pointer"
-    >
-      {showPassword ? <EyeOff size={20} /> : <Eye size={20} />}
-    </button>
-  </div>
-</div>
+        <div>
+          <label className="block text-sm text-gray-600 mb-1">كلمة المرور</label>
+          <div className="relative">
+            <input
+              type={showPassword ? "text" : "password"}
+              required
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              className="block w-full p-2 pr-10 text-gray-600 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 text-left"
+              dir="ltr"
+            />
+            <button
+              type="button"
+              onClick={() => setShowPassword((prev) => !prev)}
+              aria-label={showPassword ? "إخفاء كلمة المرور" : "إظهار كلمة المرور"}
+              className="absolute inset-y-0 right-2 flex items-center p-1 text-gray-500 hover:text-gray-800 cursor-pointer"
+            >
+              {showPassword ? <EyeOff size={20} /> : <Eye size={20} />}
+            </button>
+          </div>
+        </div>
+
+        {/* Captcha widget */}
+        <div className="flex justify-center">
+          <Turnstile
+            ref={turnstileRef}
+            siteKey={process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY!}
+            onSuccess={(token) => setCaptchaToken(token)}
+            onExpire={() => setCaptchaToken(null)}
+            onError={() => setCaptchaToken(null)}
+          />
+        </div>
 
         {/* Submit button */}
         <button
           type="submit"
-          disabled={loading}
+          disabled={loading || !captchaToken}
           className="w-full py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50 font-medium transition-colors cursor-pointer"
         >
           {loading ? 'جاري الدخول...' : 'دخول'}
